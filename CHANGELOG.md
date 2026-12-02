@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.2] - 2026-12-09
+
+### Fixed
+
+- fix(tagging): restore support for overriding the generated `Accelerator` tag with an `Accelerator` tag in the `global-config.yaml` `tags` section, which v1.17.0 ignored for most resources. Only deployments that set this tag are affected: they get their configured value back on the first pipeline run after upgrading, the `Accelerator` tag on all LZA-tagged resources is updated in place, and no resources are renamed or replaced. If such a deployment changed an IPAM pool's `allocationResourceTags` to match the v1.17.0 or v1.17.1 `Accelerator` value, change it back to the configured value; otherwise new allocations from that pool fail
+
 ## [1.17.1] - 2026-11-20
 
 ### Added

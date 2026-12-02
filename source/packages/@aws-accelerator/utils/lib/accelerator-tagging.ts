@@ -38,8 +38,9 @@ export function isAcceleratorTaggingEnabled(partition: string): boolean {
  * Mirrors the precedence that `addAcceleratorTags` produces at synth. Values are written into
  * the map from lowest to highest priority so the last write wins on a key collision: global
  * config tags are the lowest (CDK aspect priority 49), resource-level (prop) tags override them
- * (CDK external tag priority 50), and the generated `Accelerator` tag is highest (cdk.Tag default
- * priority 100) and cannot be overridden.
+ * (CDK external tag priority 50), and the `Accelerator` tag is highest (cdk.Tag default priority 100)
+ * and cannot be overridden by a resource-level tag. Its value is the global config `Accelerator` tag
+ * when set, otherwise the Accelerator prefix.
  *
  * @param props resource-level tags, global config tags, partition and Accelerator prefix
  * @returns map of tag key to the value the deployed resource will carry
@@ -62,9 +63,10 @@ export function resolveAcceleratorTags(props: {
   // Resource-level (prop) tags win over global tags on key collision; last key wins among themselves.
   (props.resourceTags ?? []).forEach(tag => tags.set(tag.key, tag.value));
 
-  // The generated Accelerator tag is highest priority and cannot be overridden.
+  // The Accelerator tag is highest priority; a global config Accelerator tag overrides the prefix.
   if (taggingEnabled) {
-    tags.set('Accelerator', props.acceleratorPrefix);
+    const globalAcceleratorTag = (props.globalTags ?? []).find(tag => tag.key === 'Accelerator');
+    tags.set('Accelerator', globalAcceleratorTag?.value ?? props.acceleratorPrefix);
   }
 
   return tags;

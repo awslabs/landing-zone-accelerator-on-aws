@@ -73,9 +73,28 @@ describe('function resolveAcceleratorTags', () => {
     expect(tags.get('env')).toEqual('dev');
   });
 
-  test('the generated Accelerator tag is not overridden by a global tag', () => {
+  test('global tags override the generated Accelerator tag', () => {
     const tags = resolveAcceleratorTags({
       globalTags: [{ key: 'Accelerator', value: 'Custom' }],
+      partition: 'aws',
+      acceleratorPrefix: 'AWSAccelerator',
+    });
+    expect(tags.get('Accelerator')).toEqual('Custom');
+  });
+
+  test('a resource-level Accelerator tag does not override the global Accelerator tag', () => {
+    const tags = resolveAcceleratorTags({
+      resourceTags: [{ key: 'Accelerator', value: 'Resource' }],
+      globalTags: [{ key: 'Accelerator', value: 'Custom' }],
+      partition: 'aws',
+      acceleratorPrefix: 'AWSAccelerator',
+    });
+    expect(tags.get('Accelerator')).toEqual('Custom');
+  });
+
+  test('a resource-level Accelerator tag does not override the generated Accelerator tag', () => {
+    const tags = resolveAcceleratorTags({
+      resourceTags: [{ key: 'Accelerator', value: 'Resource' }],
       partition: 'aws',
       acceleratorPrefix: 'AWSAccelerator',
     });
@@ -103,6 +122,15 @@ describe('function resolveAcceleratorTags', () => {
     });
     expect(tags.has('Accelerator')).toBe(false);
     expect(tags.get('env')).toEqual('dev');
+  });
+
+  test('omits a global Accelerator tag where tagging is gated off', () => {
+    const tags = resolveAcceleratorTags({
+      globalTags: [{ key: 'Accelerator', value: 'Custom' }],
+      partition: 'aws-iso',
+      acceleratorPrefix: 'AWSAccelerator',
+    });
+    expect(tags.has('Accelerator')).toBe(false);
   });
 
   test('returns an empty map when nothing is tagged and tagging is gated off', () => {

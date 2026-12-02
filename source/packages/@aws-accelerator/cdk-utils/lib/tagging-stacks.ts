@@ -50,6 +50,8 @@ export function addAcceleratorTags(node: IConstruct, partition: string, tags: IT
 
   const tagsWithPrefix = tags;
   const acceleratorTag = tagsWithPrefix.find(tag => tag.key === 'Accelerator');
+  // An 'Accelerator' tag in global-config.yaml overrides the generated value; otherwise the prefix is used.
+  const acceleratorTagValue = acceleratorTag?.value ?? acceleratorPrefix;
   if (!acceleratorTag) {
     tagsWithPrefix.push({
       key: 'Accelerator',
@@ -65,10 +67,11 @@ export function addAcceleratorTags(node: IConstruct, partition: string, tags: IT
       // The mandatory 'Accelerator'/'Accel-P' identification tags are applied at the cdk.Tag
       // default priority (100) so they remain non-overridable by resource-level tags, unlike the
       // user-defined global tags below which are lowered to act as overridable defaults.
+      // 'Accelerator' carries the global-config value when one is set.
       if (resource.cfnResourceType === 'AWS::EC2::SecurityGroup') {
         new cdk.Tag('Accel-P', acceleratorPrefix).visit(resource);
       }
-      new cdk.Tag('Accelerator', acceleratorPrefix).visit(resource);
+      new cdk.Tag('Accelerator', acceleratorTagValue).visit(resource);
 
       tags.forEach(t => {
         // Global tags are overridable defaults, so apply them below the priority CDK gives

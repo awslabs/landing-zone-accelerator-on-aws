@@ -1203,6 +1203,51 @@ describe('VpcValidator - IPAM pool allocationResourceTags requirement', () => {
     expect(loggedFindings()).toHaveLength(0);
   });
 
+  test('PASS: a global Accelerator tag overrides the generated value and a resource-level Accelerator tag', () => {
+    const errors: string[] = [];
+    const { networkConfig, helpers } = buildShareFixture({
+      vpcAccount: 'Network',
+      ipams: [buildIpam({ allocationResourceTags: [{ key: 'Accelerator', value: 'my-custom-value' }] })],
+      vpcConsumers: {
+        ipamAllocations: [{ ipamPoolName: 'TestPool', netmaskLength: 24 } as IpamAllocationConfig],
+      },
+      vpcTags: [{ key: 'Accelerator', value: 'resource-value' }],
+    });
+
+    new VpcValidator(
+      networkConfig,
+      helpers,
+      errors,
+      undefined,
+      buildGlobalConfig([{ key: 'Accelerator', value: 'my-custom-value' }]),
+    );
+
+    expect(loggedFindings()).toHaveLength(0);
+  });
+
+  test('REPORT: a global Accelerator tag replaces the prefix a pool requires', () => {
+    const errors: string[] = [];
+    const { networkConfig, helpers } = buildShareFixture({
+      vpcAccount: 'Network',
+      ipams: [buildIpam({ allocationResourceTags: [{ key: 'Accelerator', value: 'AWSAccelerator' }] })],
+      vpcConsumers: {
+        ipamAllocations: [{ ipamPoolName: 'TestPool', netmaskLength: 24 } as IpamAllocationConfig],
+      },
+    });
+
+    new VpcValidator(
+      networkConfig,
+      helpers,
+      errors,
+      undefined,
+      buildGlobalConfig([{ key: 'Accelerator', value: 'my-custom-value' }]),
+    );
+
+    const findings = loggedFindings();
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain('Accelerator (required AWSAccelerator, actual my-custom-value)');
+  });
+
   test('REPORT: ISO partitions do not inherit generated or global tags when accelerator tagging is disabled', () => {
     vi.stubEnv('PARTITION', 'aws-iso');
     const errors: string[] = [];
