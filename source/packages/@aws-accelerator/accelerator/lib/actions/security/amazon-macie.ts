@@ -79,7 +79,7 @@ import path from 'node:path';
 import { AcceleratorModules, ModuleParams } from '../../types';
 import { extractSecurityServiceMetadata, loadOrganizationDataSources } from '../utils/common-config';
 import { logModuleExecutionResult } from '../utils/module-logging';
-import { hasModuleConfigChanged, saveModuleExecutionState } from '../utils/module-state';
+import { getModuleExecutionState, hasModuleConfigChanged, saveModuleExecutionState } from '../utils/module-state';
 
 /**
  * Macie configuration object for state comparison.
@@ -553,6 +553,28 @@ export abstract class AmazonMacie {
     // NOTE: This throws on ANY state management error (table not found, permission denied, network errors, etc.)
     let configChanged: boolean;
     try {
+      // `enable: false` without module state (the module has never run for Macie, for example the first run after
+      // upgrading from a version before the Macie module) is skipped, even with `overrideExisting`, and no state is
+      // saved. Without state, Macie enabled by the earlier custom resources cannot be told apart from Macie enabled
+      // outside LZA, so neither is disabled. To disable it, run once with `enable: true`, then `enable: false`
+      if (!macieConfig.enable) {
+        const previousState = await getModuleExecutionState(AcceleratorModules.MACIE, params, logPrefix);
+        if (!previousState) {
+          const message =
+            `Skipping module ${params.moduleItem.name} as Macie is disabled in the configuration and there is no ` +
+            `module state for Macie, so Macie is left as it is. To turn off Macie that an earlier version of the ` +
+            `accelerator enabled, set enable to true for one pipeline run, then set enable to false.`;
+          AmazonMacie.statusLogger.info(message, logPrefix);
+          return {
+            status: MODULE_STATE_CODE.SKIPPED,
+            summary: message,
+            timestamp: new Date().toISOString(),
+            moduleName: params.moduleItem.name,
+            dryRun: params.runnerParameters.dryRun,
+          };
+        }
+      }
+
       configChanged = await hasModuleConfigChanged(
         {
           serviceName: AcceleratorModules.MACIE,

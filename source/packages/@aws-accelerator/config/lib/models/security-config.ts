@@ -415,12 +415,14 @@ export interface IMacieConfig {
    * @description
    * When set to true, forces the LZA security Macie module to execute regardless of previous state checks.
    * This flag bypasses the normal state validation that determines whether the Macie module should run
-   * based on its current configuration state.
+   * based on its current configuration state. Does not apply to `enable: false` without module state: the module is
+   * skipped.
    *
    * @remarks
    * - Default value is `undefined` (treated as `false`)
    * - When `false` or `undefined`, normal state checks determine Macie module execution
-   * - When `true`, Macie module will always execute, ignoring previous state
+   * - When `true`, Macie module executes even if the configuration has not changed, except for `enable: false` without
+   *   module state
    * - Use with caution as this may result in unnecessary resource operations
    *
    * @default false
@@ -428,6 +430,11 @@ export interface IMacieConfig {
   readonly overrideExisting?: boolean;
   /**
    * Controls whether AWS Macie is enabled across your organization
+   *
+   * Setting `enable` to `false` turns Macie off only when the accelerator has module state for Macie. Without module
+   * state, for example on the first run after upgrading from a version before the Macie module (1.16.0), the module is
+   * skipped and Macie is left as it is. To turn off Macie that an earlier version of the accelerator enabled, set
+   * `enable` to `true` for one pipeline run, then set it to `false`.
    */
   readonly enable: boolean;
   /**
@@ -910,6 +917,11 @@ export interface IGuardDutyConfig {
   /**
    * Controls whether GuardDuty is enabled across your organization to monitor for security threats.
    *
+   * Setting `enable` to `false` turns GuardDuty off only when the accelerator has module state for GuardDuty. Without
+   * module state, for example on the first run after upgrading from a version before the GuardDuty module (1.17.0), the
+   * module is skipped and GuardDuty is left as it is. To turn off GuardDuty that an earlier version of the accelerator
+   * enabled, set `enable` to `true` for one pipeline run, then set it to `false`.
+   *
    * @remarks
    * Accelerator will try to set the organization admin account to the Audit account, but it cannot overwrite the existing
    * organization admin account if one is already set. If your pipeline fails, remove the existing delegated admin and rerun the pipeline.
@@ -937,7 +949,9 @@ export interface IGuardDutyConfig {
    */
   readonly disabledRegions?: string[];
   /**
-   * (OPTIONAL) Override existing state check for GuardDuty module execution
+   * (OPTIONAL) Override existing state check for GuardDuty module execution. Does not apply to `enable: false`
+   * without module state: the module is skipped.
+   *
    * @default false
    */
   readonly overrideExisting?: boolean;

@@ -90,6 +90,7 @@ vi.mock('../../../../lib/actions/utils/common-config', () => ({
 
 // Mock module-state module
 vi.mock('../../../../lib/actions/utils/module-state', () => ({
+  getModuleExecutionState: vi.fn(() => Promise.resolve(undefined)),
   hasModuleConfigChanged: vi.fn(() => Promise.resolve(true)),
   saveModuleExecutionState: vi.fn(() => Promise.resolve()),
 }));
@@ -158,9 +159,10 @@ describe('AmazonMacie', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     // Reset dynamically-imported mocks to default resolved state (vitest 4.x persists mockRejectedValue through clearAllMocks)
-    const { hasModuleConfigChanged, saveModuleExecutionState } = await import(
+    const { getModuleExecutionState, hasModuleConfigChanged, saveModuleExecutionState } = await import(
       '../../../../lib/actions/utils/module-state.js'
     );
+    vi.mocked(getModuleExecutionState).mockResolvedValue(undefined);
     vi.mocked(hasModuleConfigChanged).mockResolvedValue(true);
     vi.mocked(saveModuleExecutionState).mockResolvedValue(undefined);
 
@@ -406,6 +408,99 @@ describe('AmazonMacie', () => {
         params,
         'XXXXXXXXXXXX:us-east-1',
       );
+    });
+  });
+
+  describe('configure - enable: false without module state', () => {
+    const NO_STATE_SKIP = 'is disabled in the configuration and there is no module state for Macie';
+
+    const disabledParams = (overrideExisting = false) =>
+      createMockModuleParams({
+        configs: {
+          securityConfig: {
+            centralSecurityServices: {
+              delegatedAdminAccount: 'Audit',
+              macie: { ...mockMacieConfig, enable: false, overrideExisting },
+            },
+          } as unknown as SecurityConfig,
+        },
+      });
+
+    const mocks = async () => {
+      const { configureMacie, isMacieAvailableInPartition } = await import('aws-lza');
+      const moduleState = await import('../../../../lib/actions/utils/module-state.js');
+      vi.mocked(isMacieAvailableInPartition).mockResolvedValue(true);
+      vi.mocked(configureMacie).mockResolvedValue({
+        status: MODULE_STATE_CODE.COMPLETED,
+        summary: 'Macie disabled',
+        timestamp: new Date().toISOString(),
+        moduleName: AcceleratorModules.MACIE,
+        dryRun: false,
+      });
+      return { configureMacie, ...moduleState };
+    };
+
+    it('skips without disabling Macie or saving state when LZA has no state', async () => {
+      const { configureMacie, getModuleExecutionState, hasModuleConfigChanged, saveModuleExecutionState } =
+        await mocks();
+      vi.mocked(getModuleExecutionState).mockResolvedValueOnce(undefined);
+
+      const params = disabledParams();
+      const result = await AmazonMacie.configure(params);
+
+      expect(result.status).toBe('SKIPPED');
+      expect(result.summary).toContain(NO_STATE_SKIP);
+      expect(getModuleExecutionState).toHaveBeenCalledWith(AcceleratorModules.MACIE, params, 'XXXXXXXXXXXX:us-east-1');
+      expect(hasModuleConfigChanged).not.toHaveBeenCalled();
+      expect(configureMacie).not.toHaveBeenCalled();
+      expect(saveModuleExecutionState).not.toHaveBeenCalled();
+    });
+
+    it('skips without state also with overrideExisting', async () => {
+      const { configureMacie, getModuleExecutionState, saveModuleExecutionState } = await mocks();
+      vi.mocked(getModuleExecutionState).mockResolvedValueOnce(undefined);
+
+      const result = await AmazonMacie.configure(disabledParams(true));
+
+      expect(result.status).toBe('SKIPPED');
+      expect(result.summary).toContain(NO_STATE_SKIP);
+      expect(configureMacie).not.toHaveBeenCalled();
+      expect(saveModuleExecutionState).not.toHaveBeenCalled();
+    });
+
+    it('disables Macie as before when LZA has state', async () => {
+      const { configureMacie, getModuleExecutionState, saveModuleExecutionState } = await mocks();
+      vi.mocked(getModuleExecutionState).mockResolvedValueOnce({
+        serviceName: AcceleratorModules.MACIE,
+        lastExecutionTime: '2026-01-01T00:00:00.000Z',
+      } as never);
+
+      const result = await AmazonMacie.configure(disabledParams());
+
+      expect(result.status).toBe('COMPLETED');
+      expect(configureMacie).toHaveBeenCalledWith(
+        expect.objectContaining({ configuration: expect.objectContaining({ enable: false }) }),
+      );
+      expect(saveModuleExecutionState).toHaveBeenCalled();
+    });
+
+    it('returns FAILED when the state cannot be read', async () => {
+      const { configureMacie, getModuleExecutionState } = await mocks();
+      vi.mocked(getModuleExecutionState).mockRejectedValueOnce(new Error('DynamoDB table not found'));
+
+      const result = await AmazonMacie.configure(disabledParams());
+
+      expect(result.status).toBe('FAILED');
+      expect(result.error).toEqual({ name: 'StateManagementError', message: 'DynamoDB table not found' });
+      expect(configureMacie).not.toHaveBeenCalled();
+    });
+
+    it('does not read the state when Macie is enabled', async () => {
+      const { getModuleExecutionState } = await mocks();
+
+      await AmazonMacie.configure(createMockModuleParams());
+
+      expect(getModuleExecutionState).not.toHaveBeenCalled();
     });
   });
 

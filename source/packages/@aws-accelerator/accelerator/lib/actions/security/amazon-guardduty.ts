@@ -27,7 +27,12 @@ import path from 'node:path';
 import { AcceleratorModules, ModuleParams } from '../../types';
 import { extractSecurityServiceMetadata, loadOrganizationDataSources } from '../utils/common-config';
 import { logModuleExecutionResult } from '../utils/module-logging';
-import { calculateArrayHash, hasModuleConfigChanged, saveModuleExecutionState } from '../utils/module-state';
+import {
+  calculateArrayHash,
+  getModuleExecutionState,
+  hasModuleConfigChanged,
+  saveModuleExecutionState,
+} from '../utils/module-state';
 
 /**
  * GuardDuty configuration object for state comparison.
@@ -519,6 +524,28 @@ export abstract class AmazonGuardDuty {
     // Check if configuration has changed since last execution
     let configChanged: boolean;
     try {
+      // `enable: false` without module state (the module has never run for GuardDuty, for example the first run after
+      // upgrading from a version before the GuardDuty module) is skipped, even with `overrideExisting`, and no state is
+      // saved. Without state, GuardDuty enabled by the earlier custom resources cannot be told apart from GuardDuty
+      // enabled outside LZA, so neither is disabled. To disable it, run once with `enable: true`, then `enable: false`
+      if (!guardDutyConfig.enable) {
+        const previousState = await getModuleExecutionState(AcceleratorModules.GUARDDUTY, params, logPrefix);
+        if (!previousState) {
+          const message =
+            `Skipping module ${params.moduleItem.name} as GuardDuty is disabled in the configuration and there is no ` +
+            `module state for GuardDuty, so GuardDuty is left as it is. To turn off GuardDuty that an earlier version ` +
+            `of the accelerator enabled, set enable to true for one pipeline run, then set enable to false.`;
+          AmazonGuardDuty.statusLogger.info(message, logPrefix);
+          return {
+            status: MODULE_STATE_CODE.SKIPPED,
+            summary: message,
+            timestamp: new Date().toISOString(),
+            moduleName: params.moduleItem.name,
+            dryRun: params.runnerParameters.dryRun,
+          };
+        }
+      }
+
       configChanged = await hasModuleConfigChanged(
         {
           serviceName: AcceleratorModules.GUARDDUTY,

@@ -87,6 +87,7 @@ vi.mock('../../../../lib/actions/utils/common-config', () => ({
 // Mock module-state module
 vi.mock('../../../../lib/actions/utils/module-state', () => ({
   calculateArrayHash: vi.fn((arr: string[]) => `hash-${arr.sort().join('-')}`),
+  getModuleExecutionState: vi.fn(() => Promise.resolve(undefined)),
   hasModuleConfigChanged: vi.fn(() => Promise.resolve(true)),
   saveModuleExecutionState: vi.fn(() => Promise.resolve()),
 }));
@@ -430,6 +431,104 @@ describe('AmazonGuardDuty', () => {
         params,
         'XXXXXXXXXXXX:us-east-1',
       );
+    });
+  });
+
+  describe('configure - enable: false without module state', () => {
+    const NO_STATE_SKIP = 'is disabled in the configuration and there is no module state for GuardDuty';
+
+    const disabledParams = (overrideExisting = false) =>
+      createMockModuleParams({
+        configs: {
+          securityConfig: {
+            centralSecurityServices: {
+              delegatedAdminAccount: 'Audit',
+              guardduty: { ...mockGuardDutyConfig, enable: false, overrideExisting },
+            },
+          } as unknown as SecurityConfig,
+        },
+      });
+
+    const mocks = async () => {
+      const { configureGuardDuty } = await import('aws-lza');
+      const moduleState = await import('../../../../lib/actions/utils/module-state.js');
+      vi.mocked(moduleState.hasModuleConfigChanged).mockResolvedValue(true);
+      vi.mocked(moduleState.saveModuleExecutionState).mockResolvedValue(undefined);
+      vi.mocked(configureGuardDuty).mockResolvedValue({
+        status: MODULE_STATE_CODE.COMPLETED,
+        summary: 'GuardDuty disabled',
+        timestamp: new Date().toISOString(),
+        moduleName: AcceleratorModules.GUARDDUTY,
+        dryRun: false,
+      });
+      return { configureGuardDuty, ...moduleState };
+    };
+
+    it('skips without disabling GuardDuty or saving state when LZA has no state', async () => {
+      const { configureGuardDuty, getModuleExecutionState, hasModuleConfigChanged, saveModuleExecutionState } =
+        await mocks();
+      vi.mocked(getModuleExecutionState).mockResolvedValueOnce(undefined);
+
+      const params = disabledParams();
+      const result = await AmazonGuardDuty.configure(params);
+
+      expect(result.status).toBe('SKIPPED');
+      expect(result.summary).toContain(NO_STATE_SKIP);
+      expect(getModuleExecutionState).toHaveBeenCalledWith(
+        AcceleratorModules.GUARDDUTY,
+        params,
+        'XXXXXXXXXXXX:us-east-1',
+      );
+      expect(hasModuleConfigChanged).not.toHaveBeenCalled();
+      expect(configureGuardDuty).not.toHaveBeenCalled();
+      expect(saveModuleExecutionState).not.toHaveBeenCalled();
+    });
+
+    it('skips without state also with overrideExisting', async () => {
+      const { configureGuardDuty, getModuleExecutionState, saveModuleExecutionState } = await mocks();
+      vi.mocked(getModuleExecutionState).mockResolvedValueOnce(undefined);
+
+      const result = await AmazonGuardDuty.configure(disabledParams(true));
+
+      expect(result.status).toBe('SKIPPED');
+      expect(result.summary).toContain(NO_STATE_SKIP);
+      expect(configureGuardDuty).not.toHaveBeenCalled();
+      expect(saveModuleExecutionState).not.toHaveBeenCalled();
+    });
+
+    it('disables GuardDuty as before when LZA has state', async () => {
+      const { configureGuardDuty, getModuleExecutionState, saveModuleExecutionState } = await mocks();
+      vi.mocked(getModuleExecutionState).mockResolvedValueOnce({
+        serviceName: AcceleratorModules.GUARDDUTY,
+        lastExecutionTime: '2026-01-01T00:00:00.000Z',
+      } as never);
+
+      const result = await AmazonGuardDuty.configure(disabledParams());
+
+      expect(result.status).toBe('COMPLETED');
+      expect(configureGuardDuty).toHaveBeenCalledWith(
+        expect.objectContaining({ configuration: expect.objectContaining({ enable: false }) }),
+      );
+      expect(saveModuleExecutionState).toHaveBeenCalled();
+    });
+
+    it('returns FAILED when the state cannot be read', async () => {
+      const { configureGuardDuty, getModuleExecutionState } = await mocks();
+      vi.mocked(getModuleExecutionState).mockRejectedValueOnce(new Error('DynamoDB table not found'));
+
+      const result = await AmazonGuardDuty.configure(disabledParams());
+
+      expect(result.status).toBe('FAILED');
+      expect(result.error).toEqual({ name: 'StateManagementError', message: 'DynamoDB table not found' });
+      expect(configureGuardDuty).not.toHaveBeenCalled();
+    });
+
+    it('does not read the state when GuardDuty is enabled', async () => {
+      const { getModuleExecutionState } = await mocks();
+
+      await AmazonGuardDuty.configure(createMockModuleParams());
+
+      expect(getModuleExecutionState).not.toHaveBeenCalled();
     });
   });
 

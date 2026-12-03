@@ -32,6 +32,8 @@ When a module takes over management of a service, the corresponding CloudFormati
 
 Modules track their execution state in a DynamoDB table. On each pipeline run, the module compares the current configuration against the last saved state. If nothing has changed, the module skips execution entirely.
 
+A module also skips execution when its service is set to `enable: false` and there is no saved state for it, for example on the first run after upgrading from a version before the module, or on a new deployment that starts disabled. Without saved state, the module cannot tell a service enabled by an earlier version of the accelerator through its custom resources from a service enabled outside the accelerator, so it leaves the service as it is. `overrideExisting: true` does not change this. If you upgrade from a version that managed the service with custom resources and want to turn the service off, run the pipeline once with `enable: true` so the module saves its state, then set `enable: false`.
+
 ### Checking module state
 
 Module execution state is stored in a dedicated DynamoDB table: `{Prefix}-Module-State-{AccountId}-{Region}` (created by the Module Infrastructure stack). The `{Prefix}` is your configured accelerator prefix for standard deployments, or the qualifier prefix for external deployments. Each module entry contains:
