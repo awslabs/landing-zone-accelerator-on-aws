@@ -352,7 +352,7 @@ export abstract class AmazonGuardDuty {
       dryRun: params.runnerParameters.dryRun,
       sessionPolicy: params.moduleRunnerParameters.sessionPolicy,
       configuration: {
-        accountAccessRoleName: params.moduleRunnerParameters.configs.globalConfig.managementAccountAccessRole,
+        accountAccessRoleName: params.moduleRunnerParameters.accountAccessRoleName,
         enable: guardDutyConfig.enable,
         delegatedAdminAccountId: params.moduleRunnerParameters.configs.accountsConfig.getAuditAccountId(),
         autoEnableOrgMembers: this.getAutoEnableOrgMembers(guardDutyConfig.autoEnableOrgMembers),
